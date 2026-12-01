@@ -162,6 +162,9 @@ main {
 .primary-btn:hover { opacity: 0.85; }
 .primary-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .save-btn-spaced { margin-top: 14px; }
+/* 裏面登録ボタン(管理者ロールの人だけ) */
+.card-back-box { margin-top: 12px; }
+.card-back-btn { display: block; text-align: center; text-decoration: none; box-sizing: border-box; width: 100%; }
 
 .secondary-btn {
   background: var(--surface2);

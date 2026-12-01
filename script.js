@@ -208,6 +208,10 @@ function loadImageFromDataUrl(dataUrl) {
   const img = new Image();
   img.onload = () => {
     nativeImg = img;
+    // 前の保存の後片付けが止まっていても、新しい画像ではかならず保存できるようにする
+    saveBtn.disabled = false;
+    saveMsg.textContent = '';
+    saveMsg.classList.remove('ok', 'error');
     noImageHint.classList.add('hidden');
     cropSection.classList.remove('hidden');
     initCropFrame();
@@ -899,15 +903,41 @@ saveBtn.addEventListener('click', async () => {
       saveMsg.textContent = `「${filename}」としてダウンロードしました。`;
       saveMsg.classList.add('ok');
     }
-    recordSizeUsed(targetW, targetH);
-    recordFilenameUsed(template);
-    if (dirHandle) await recordFolderUsed(dirHandle);
-    await updateNextFilenamePreview();
   } catch (e) {
     console.error('[save] failed', e);
     saveMsg.textContent = '保存に失敗しました。もう一度お試しください。';
     saveMsg.classList.add('error');
-  } finally {
     saveBtn.disabled = false;
+    return;
   }
+  // 2026-12-01 修正: 保存のあとの履歴の記録・次の番号の確認を待ってからボタンを戻していたため、
+  // Edge でフォルダの問い合わせが返ってこないと、保存ボタンがずっと押せないままになっていた。
+  // ファイルを書き終えた時点でボタンを戻し、後片付けは待たずに行う(途中で止まっても保存には響かない)。
+  saveBtn.disabled = false;
+  try {
+    const targetW = Math.max(1, parseInt(targetWidthInput.value, 10) || 1);
+    const targetH = Math.max(1, parseInt(targetHeightInput.value, 10) || 1);
+    recordSizeUsed(targetW, targetH);
+    recordFilenameUsed(filenameInput.value.trim() || 'image');
+  } catch (e) { console.warn('[save] history failed', e); }
+  if (dirHandle) withTimeout(recordFolderUsed(dirHandle), 5000).catch((e) => console.warn('[save] folder history failed', e));
+  withTimeout(updateNextFilenamePreview(), 5000).catch(() => {});
 });
+
+// ===== 裏面登録ボタン(管理者ロールの人だけ、2026-12-01) =====
+// 共有ID(おみくじのID)の sharedUserRoles が admin なら出す。読み取りは誰でもできるので、ログインやSDKは使わずRESTで1回読む。
+// ボタンは ukoback: を開くだけ。PC側で「裏面登録ボタンを設定.bat」(uko_tools)を実行すると、これで 裏面デザイン追加.bat が動く。
+const cardBackBox = document.getElementById('card-back-box');
+(async () => {
+  if (!cardBackBox || location.protocol !== 'https:') return;
+  let uid = null;
+  try { uid = localStorage.getItem('genshinOmikuji_userId'); } catch (e) {}
+  if (!uid || !/^u_[0-9a-f]{32}$/.test(uid)) return;
+  try {
+    const url = 'https://firestore.googleapis.com/v1/projects/genshin-bakatare01/databases/(default)/documents/sharedUserRoles/' + uid;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.fields && data.fields.role && data.fields.role.stringValue === 'admin') cardBackBox.classList.remove('hidden');
+  } catch (e) { /* 出さないだけ */ }
+})();
