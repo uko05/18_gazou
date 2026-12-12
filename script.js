@@ -30,6 +30,10 @@ const saveMsg      = document.getElementById('save-msg');
 
 const clampToggle    = document.getElementById('clamp-toggle');
 const fillGapToggle  = document.getElementById('fill-gap-toggle');
+// 連番を付けるか(2026-12-12 追加)。オフなら「入力した名前.拡張子」で保存する
+const seqToggle      = document.getElementById('seq-toggle');
+const fillGapRow     = document.getElementById('fill-gap-row');
+const filenameLabel  = document.getElementById('filename-label');
 const sizeHistoryRow = document.getElementById('size-history-row');
 const folderHistoryRow   = document.getElementById('folder-history-row');
 const filenameHistoryRow = document.getElementById('filename-history-row');
@@ -92,6 +96,7 @@ const LS_KEYS = {
   ext:      'gazouTool_ext',
   clamp:    'gazouTool_clampEnabled',
   fillGap:  'gazouTool_fillGap',
+  seqOff:   'gazouTool_seqOff',
   previewSize: 'gazouTool_previewSize',
   sizeHistory: 'gazouTool_sizeHistory',
   filenameHistory: 'gazouTool_filenameHistory',
@@ -110,6 +115,7 @@ function restoreSavedInputs() {
     const ext = localStorage.getItem(LS_KEYS.ext);
     const clamp = localStorage.getItem(LS_KEYS.clamp);
     if (fillGapToggle) fillGapToggle.checked = localStorage.getItem(LS_KEYS.fillGap) === 'true';
+    if (seqToggle) seqToggle.checked = localStorage.getItem(LS_KEYS.seqOff) !== 'true';
     const ps = localStorage.getItem(LS_KEYS.previewSize);
     const psRadio = ps && document.querySelector(`input[name="preview-size"][value="${ps}"]`);
     if (psRadio) psRadio.checked = true;
@@ -131,6 +137,7 @@ function saveInput(key, value) {
 }
 
 restoreSavedInputs();
+applySeqMode();
 
 clampToggle.addEventListener('change', () => {
   clampEnabled = clampToggle.checked;
@@ -859,6 +866,34 @@ function nextFallbackSeq(template, ext) {
   return fallbackCounts.get(`${template}||${ext}`) || 1;
 }
 
+function useSeq() {
+  return !seqToggle || seqToggle.checked;
+}
+
+function applySeqMode() {
+  const on = useSeq();
+  if (fillGapRow) fillGapRow.classList.toggle('hidden', !on);
+  if (filenameLabel) {
+    filenameLabel.textContent = on ? 'ファイル名（連番・拡張子は自動で付きます）' : 'ファイル名（拡張子は自動で付きます）';
+  }
+}
+
+seqToggle?.addEventListener('change', () => {
+  saveInput(LS_KEYS.seqOff, String(!seqToggle.checked));
+  applySeqMode();
+  updateNextFilenamePreview();
+});
+
+// 選んだフォルダに同じ名前のファイルがあるか(連番なしのときの上書き確認用)
+async function fileExistsInFolder(filename) {
+  try {
+    await dirHandle.getFileHandle(filename);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function padSeq(n) {
   return String(n).padStart(3, '0');
 }
@@ -866,6 +901,12 @@ function padSeq(n) {
 async function updateNextFilenamePreview() {
   const template = filenameInput.value.trim() || 'image';
   const ext = extSelect.value;
+  if (!useSeq()) {
+    const name = `${template}.${ext}`;
+    const exists = dirHandle ? await fileExistsInFolder(name) : false;
+    nextFilenamePreview.textContent = exists ? `${name}（同じ名前のファイルがあります。保存すると上書きの確認が出ます）` : name;
+    return;
+  }
   let n;
   if (dirHandle) {
     try {
@@ -930,7 +971,30 @@ saveBtn.addEventListener('click', async () => {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
     if (!blob) throw new Error('画像の書き出しに失敗しました');
 
-    if (dirHandle) {
+    if (!useSeq()) {
+      const filename = `${template}.${ext}`;
+      if (dirHandle) {
+        if (await fileExistsInFolder(filename) && !confirm(`「${filename}」はもうあります。上書きしますか？`)) {
+          saveMsg.textContent = '保存をやめました。';
+          saveBtn.disabled = false;
+          return;
+        }
+        const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        saveMsg.textContent = `「${filename}」を保存しました。`;
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        saveMsg.textContent = `「${filename}」としてダウンロードしました。`;
+      }
+      saveMsg.classList.add('ok');
+    } else if (dirHandle) {
       const n = await getNextSeqFromFolder(template, ext);
       const filename = `${template}_${padSeq(n)}.${ext}`;
       const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
