@@ -204,6 +204,56 @@ fileInput.addEventListener('change', (e) => {
   fileInput.value = '';
 });
 
+// ===== クリップボードから読み込み(2026-12-12 追加) =====
+// ボタンは navigator.clipboard.read() を使う(https で動く。file:// や非対応ブラウザでは
+// Ctrl+V の貼り付けを案内する)。Ctrl+V はページのどこでも受け付ける(入力欄で文字を
+// 貼るときは画像が無いので邪魔しない)。
+const pasteBtn = document.getElementById('paste-btn');
+const pasteMsg = document.getElementById('paste-msg');
+
+function showPasteMsg(text) {
+  pasteMsg.textContent = text;
+  pasteMsg.classList.toggle('hidden', !text);
+}
+
+function loadImageFromBlob(blob) {
+  showPasteMsg('');
+  const reader = new FileReader();
+  reader.onload = () => loadImageFromDataUrl(reader.result);
+  reader.readAsDataURL(blob);
+}
+
+pasteBtn.addEventListener('click', async () => {
+  if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+    showPasteMsg('このブラウザではボタンから読み込めません。Ctrl+V で貼り付けてください');
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) {
+        loadImageFromBlob(await item.getType(type));
+        return;
+      }
+    }
+    showPasteMsg('クリップボードに画像がありません');
+  } catch (err) {
+    console.error('[gazou] clipboard read failed', err);
+    showPasteMsg('クリップボードを読めませんでした。ブラウザの許可を確認するか、Ctrl+V で貼り付けてください');
+  }
+});
+
+document.addEventListener('paste', (e) => {
+  const items = e.clipboardData ? Array.from(e.clipboardData.items) : [];
+  const imgItem = items.find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+  if (!imgItem) return;
+  const blob = imgItem.getAsFile();
+  if (!blob) return;
+  e.preventDefault();
+  loadImageFromBlob(blob);
+});
+
 function loadImageFromDataUrl(dataUrl) {
   const img = new Image();
   img.onload = () => {

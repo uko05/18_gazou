@@ -162,6 +162,11 @@ main {
 .primary-btn:hover { opacity: 0.85; }
 .primary-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .save-btn-spaced { margin-top: 14px; }
+/* ③ 画像の読み込みボタン2つ(フォルダ・クリップボード)。狭い画面では縦に並べる */
+.load-btn-row { display: flex; gap: 10px; }
+.load-btn-row .primary-btn { flex: 1; min-width: 0; }
+@media (max-width: 480px) { .load-btn-row { flex-direction: column; } }
+.paste-msg { margin: 6px 0 0; font-size: 0.85rem; color: #d9534f; }
 /* 裏面登録ボタン(管理者ロールの人だけ) */
 .card-back-box { margin-top: 12px; }
 .card-back-btn { display: block; text-align: center; text-decoration: none; box-sizing: border-box; width: 100%; }
